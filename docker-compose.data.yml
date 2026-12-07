@@ -1,0 +1,80 @@
+# =============================================================================
+# Shared Data Layer: PostgreSQL 16 (pgvector) + Redis 7
+# - 1 container shared-postgres: separate DATABASE + USER per project
+#   (heygoodly_db, heyworthly_db, core_hub_db, postiz_db)
+# - 1 container shared-redis: separate DB index per project (0..3)
+# - Internal-only on shared-data-net (NO public ports exposed!)
+# =============================================================================
+name: shared-data
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: shared-postgres
+    restart: unless-stopped
+    mem_limit: 768m
+    logging: *default-logging
+    command: >
+      postgres
+      -c shared_buffers=192MB
+      -c effective_cache_size=512MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=64MB
+      -c max_connections=80
+      -c random_page_cost=1.1
+      -c log_min_duration_statement=500
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_USER: ${SHARED_POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${SHARED_POSTGRES_PASSWORD:-CHANGE_ME_SHARED_PG_PASSWORD}
+      POSTGRES_DB: postgres
+    volumes:
+      - shared_postgres_data:/var/lib/postgresql/data
+    networks:
+      - shared-data-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SHARED_POSTGRES_USER:-postgres} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: shared-redis
+    restart: unless-stopped
+    mem_limit: 256m
+    logging: *default-logging
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 192mb
+      --maxmemory-policy allkeys-lru
+      --requirepass ${SHARED_REDIS_PASSWORD:-CHANGE_ME_SHARED_REDIS_PASSWORD}
+    volumes:
+      - shared_redis_data:/data
+    networks:
+      - shared-data-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${SHARED_REDIS_PASSWORD:-CHANGE_ME_SHARED_REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  shared_postgres_data:
+    name: shared_postgres_data
+  shared_redis_data:
+    name: shared_redis_data
+
+networks:
+  shared-data-net:
+    name: shared-data-net
+    driver: bridge

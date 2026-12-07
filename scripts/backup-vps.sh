@@ -26,7 +26,7 @@ source "${ENV_FILE}"
 LOCAL_BACKUP_DIR="${LOCAL_BACKUP_DIR:-/opt/backups}"
 LOCAL_RETENTION_DAYS="${LOCAL_RETENTION_DAYS:-7}"
 MINIO_VOLUME_NAME="${MINIO_VOLUME_NAME:-shared_minio_data}"
-MINIO_BACKUP_BUCKETS="${MINIO_BACKUP_BUCKETS:-heygoodly-media heyworthly-media bestora-media core-hub-media}"
+MINIO_BACKUP_BUCKETS="${MINIO_BACKUP_BUCKETS:-heygoodly-media heyworthly-media core-hub-media}"
 
 DATE_TAG="$(date +%Y-%m-%d)"
 PG_OUT_DIR="${LOCAL_BACKUP_DIR}/postgres"
