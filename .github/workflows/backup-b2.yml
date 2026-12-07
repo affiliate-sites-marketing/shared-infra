@@ -1,0 +1,116 @@
+name: VPS Off-Site Backup to Backblaze B2 (Postgres + MinIO)
+
+on:
+  schedule:
+    # 03:00 Vietnam time (UTC+7) every day
+    - cron: '0 20 * * *'
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: "Only verify B2 bucket contents without running a new backup"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: vps-backup-b2
+  cancel-in-progress: false
+
+jobs:
+  backup-to-b2:
+    name: Backup PostgreSQL & MinIO to Backblaze B2
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check VPS SSH Configuration
+        id: vps_check
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          if [ -n "$VPS_HOST" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "ERROR: VPS_HOST secret is not set." >&2
+            exit 1
+          fi
+
+      - name: Run Off-Site Backup on VPS (PostgreSQL + MinIO -> B2)
+        uses: appleboy/ssh-action@v1.1.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: B2_BUCKET,B2_KEY_ID,B2_APP_KEY,TELEGRAM_BOT_TOKEN,TELEGRAM_CHAT_ID,VERIFY_ONLY
+          script: |
+            set -e
+            DEPLOY_PATH="${{ secrets.VPS_DEPLOY_PATH || '/opt/shared-infra' }}"
+            ENV_FILE="${DEPLOY_PATH}/.env.backup"
+            cd "$DEPLOY_PATH"
+
+            # Ensure rclone is available
+            if ! command -v rclone >/dev/null 2>&1; then
+              echo "==> Installing rclone..."
+              curl -fsSL https://rclone.org/install.sh | sudo bash
+            fi
+
+            # Sync .env.backup securely from GitHub Secrets when provided (chmod 600, never in Git)
+            if [ -n "${B2_KEY_ID:-}" ] && [ -n "${B2_APP_KEY:-}" ]; then
+              umask 077
+              cat > "$ENV_FILE" <<EOF
+            B2_BUCKET=${B2_BUCKET:-aff-vps-backup}
+            B2_KEY_ID=${B2_KEY_ID}
+            B2_APP_KEY=${B2_APP_KEY}
+            LOCAL_BACKUP_DIR=/opt/backups
+            LOCAL_RETENTION_DAYS=7
+            MINIO_VOLUME_NAME=shared_minio_data
+            MINIO_BACKUP_BUCKETS="heygoodly-media heyworthly-media core-hub-media"
+            TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+            TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
+            EOF
+              chmod 600 "$ENV_FILE"
+            fi
+
+            if [ ! -f "$ENV_FILE" ]; then
+              echo "ERROR: Missing $ENV_FILE and B2_KEY_ID / B2_APP_KEY GitHub Secrets are not set." >&2
+              echo "Set B2_KEY_ID & B2_APP_KEY in GitHub Repo Secrets (or create $ENV_FILE on VPS)." >&2
+              exit 1
+            fi
+
+            if [ "${VERIFY_ONLY:-false}" = "true" ]; then
+              # shellcheck disable=SC1090
+              source "$ENV_FILE"
+              export RCLONE_CONFIG_B2BACKUP_TYPE="b2"
+              export RCLONE_CONFIG_B2BACKUP_ACCOUNT="${B2_KEY_ID}"
+              export RCLONE_CONFIG_B2BACKUP_KEY="${B2_APP_KEY}"
+              echo "==> Listing recent Backblaze B2 backups in b2://${B2_BUCKET}:"
+              rclone size "b2backup:${B2_BUCKET}"
+              rclone ls "b2backup:${B2_BUCKET}/postgres" | tail -n 20
+            else
+              chmod +x "${DEPLOY_PATH}/scripts/backup-vps.sh"
+              "${DEPLOY_PATH}/scripts/backup-vps.sh"
+            fi
+        env:
+          B2_BUCKET: ${{ vars.B2_BUCKET || 'aff-vps-backup' }}
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VERIFY_ONLY: ${{ inputs.verify_only || 'false' }}
+
+      - name: Notify Telegram on Workflow Failure
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            exit 0
+          fi
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          MSG=$(printf "❌ VPS Backup B2 Workflow FAILED\nRun: %s" "$RUN_URL")
+          curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "disable_web_page_preview=true" \
+            --data-urlencode "text=${MSG}" >/dev/null || true

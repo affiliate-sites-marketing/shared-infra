@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - '**.md'
+      - '.gitignore'
+      - 'LICENSE'
   workflow_dispatch:
     inputs:
       deploy_to_vps:
@@ -18,14 +22,26 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate Compose & Nginx
+    name: Validate Compose, Scripts & Nginx
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Validate Docker Compose
+
+      - name: Validate Docker Compose Files
         run: |
           docker compose -f docker-compose.minio.yml config --quiet
           docker compose -f docker-compose.nginx.yml config --quiet
+          docker compose -f docker-compose.data.yml config --quiet
+          docker compose -f docker-compose.shared.yml config --quiet
+
+      - name: Validate Shell Scripts Syntax
+        run: |
+          for f in scripts/*.sh; do
+            echo "Checking $f..."
+            bash -n "$f"
+          done
+
       - name: Generate Dummy Self-Signed Cert for Nginx Syntax Test
         run: |
           mkdir -p nginx/ssl
@@ -35,6 +51,7 @@ jobs:
               -out nginx/ssl/selfsigned.crt \
               -subj "/CN=localhost"
           fi
+
       - name: Test Nginx Syntax
         run: |
           docker run --rm \
@@ -49,6 +66,7 @@ jobs:
     needs: validate
     if: ${{ github.event_name == 'push' || inputs.deploy_to_vps == true }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check VPS SSH Configuration
         id: vps_check
@@ -76,7 +94,6 @@ jobs:
             echo "==> Deploying Shared Infra to $DEPLOY_PATH..."
             cd "$DEPLOY_PATH"
 
-            # Ensure Docker auto-starts on VPS reboot
             if command -v systemctl >/dev/null 2>&1; then
               systemctl enable docker.service containerd.service 2>/dev/null || true
             fi
@@ -84,6 +101,7 @@ jobs:
             git checkout -- nginx/conf.d/heygoodly.conf nginx/conf.d/heyworthly.conf 2>/dev/null || true
             rm -f nginx/conf.d/bestora.conf
             git pull origin main
+            chmod +x scripts/*.sh 2>/dev/null || true
 
             if [ -f nginx/certbot/conf/live/heygoodly.com/fullchain.pem ]; then
               cp nginx/conf.vps/heygoodly.conf nginx/conf.d/heygoodly.conf
@@ -96,13 +114,22 @@ jobs:
             docker network inspect shared-gateway-net >/dev/null 2>&1 || docker network create shared-gateway-net
 
             docker compose -f docker-compose.minio.yml up -d
-            docker compose -f docker-compose.nginx.yml up -d
+            docker compose -f docker-compose.nginx.yml up -d --remove-orphans
+
+            # Install 0-RAM weekly SSL renewal host cron (replaces sleeping shared-certbot container)
+            if [ -d /etc/cron.d ]; then
+              cat > /etc/cron.d/shared-ssl-renew <<CRON
+            SHELL=/bin/bash
+            PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+            0 4 * * 1 root ${DEPLOY_PATH}/scripts/renew-ssl.sh >> /var/log/ssl-renew.log 2>&1
+            CRON
+              chmod 644 /etc/cron.d/shared-ssl-renew
+            fi
 
             echo "==> Testing & reloading shared-nginx..."
             docker exec shared-nginx nginx -t
             docker exec shared-nginx nginx -s reload
 
-            # Auto-issue Let's Encrypt cert for heyworthly.com if DNS points here and cert doesn't exist yet
             if [ ! -f nginx/certbot/conf/live/heyworthly.com/fullchain.pem ]; then
               echo "==> Attempting initial Let's Encrypt issuance for heyworthly.com..."
               if docker run --rm \
@@ -123,3 +150,37 @@ jobs:
             fi
 
             echo "==> Shared Infra deployed successfully!"
+
+  notify-telegram:
+    name: Notify Telegram
+    needs: [validate, deploy-infra]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send Telegram Deploy Notification
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DEPLOY_RESULT: ${{ needs.deploy-infra.result }}
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set; skipping notification."
+            exit 0
+          fi
+          SHORT_SHA="${GITHUB_SHA::7}"
+          FIRST_LINE=$(printf '%s' "$COMMIT_MSG" | head -n1 | cut -c1-120)
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ "$DEPLOY_RESULT" = "success" ]; then
+            HEADER="✅ Shared Infra Deploy OK"
+          else
+            HEADER="❌ Shared Infra Deploy FAILED (validate=${VALIDATE_RESULT}, deploy=${DEPLOY_RESULT})"
+          fi
+          MSG=$(printf "%s\nCommit: %s (%s)\nActor: %s\nRun: %s" \
+            "$HEADER" "$SHORT_SHA" "$FIRST_LINE" "$GITHUB_ACTOR" "$RUN_URL")
+          curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "disable_web_page_preview=true" \
+            --data-urlencode "text=${MSG}" >/dev/null || echo "WARN: Telegram notify failed"

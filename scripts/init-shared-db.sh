@@ -46,7 +46,22 @@ if [[ -n "${DUMP_FILE}" ]]; then
   fi
   echo "=== Restoring ${DUMP_FILE} into shared-postgres:${DB_NAME} ==="
   docker exec -i shared-postgres pg_restore -U "${ADMIN_USER}" -d "${DB_NAME}" --clean --if-exists --no-owner --no-privileges < "${DUMP_FILE}"
-  docker exec shared-postgres psql -U "${ADMIN_USER}" -d "${DB_NAME}" -c "REASSIGN OWNED BY \"${ADMIN_USER}\" TO \"${DB_USER}\";" || true
+  docker exec -i shared-postgres psql -U "${ADMIN_USER}" -d "${DB_NAME}" <<SQL
+DO \$\$
+DECLARE r RECORD;
+BEGIN
+  FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+    EXECUTE format('ALTER TABLE public.%I OWNER TO %I', r.tablename, '${DB_USER}');
+  END LOOP;
+  FOR r IN SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = 'public' LOOP
+    EXECUTE format('ALTER SEQUENCE public.%I OWNER TO %I', r.sequence_name, '${DB_USER}');
+  END LOOP;
+END
+\$\$;
+GRANT ALL PRIVILEGES ON SCHEMA public TO "${DB_USER}";
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO "${DB_USER}";
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO "${DB_USER}";
+SQL
 fi
 
 echo "✅ Done: shared-postgres/${DB_NAME} is ready."

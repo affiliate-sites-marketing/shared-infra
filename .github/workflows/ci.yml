@@ -1,15 +1,22 @@
 name: Shared Infra CI Validation
 
 on:
-  push:
-    branches: [ "main", "master" ]
   pull_request:
     branches: [ "main", "master" ]
+    paths-ignore:
+      - '**.md'
+      - '.gitignore'
+      - 'LICENSE'
+
+concurrency:
+  group: ci-shared-infra-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate-infra:
-    name: Validate Docker Compose & Nginx Config
+    name: Validate Compose, Scripts & Nginx Config
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -18,6 +25,15 @@ jobs:
         run: |
           docker compose -f docker-compose.minio.yml config --quiet
           docker compose -f docker-compose.nginx.yml config --quiet
+          docker compose -f docker-compose.data.yml config --quiet
+          docker compose -f docker-compose.shared.yml config --quiet
+
+      - name: Validate Shell Scripts Syntax
+        run: |
+          for f in scripts/*.sh; do
+            echo "Checking $f..."
+            bash -n "$f"
+          done
 
       - name: Generate Dummy Self-Signed Cert for Nginx Syntax Test
         run: |

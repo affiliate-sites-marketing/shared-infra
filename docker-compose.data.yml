@@ -36,6 +36,8 @@ services:
       POSTGRES_USER: ${SHARED_POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${SHARED_POSTGRES_PASSWORD:-CHANGE_ME_SHARED_PG_PASSWORD}
       POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:${SHARED_POSTGRES_PORT:-5432}:5432"
     volumes:
       - shared_postgres_data:/var/lib/postgresql/data
     networks:
@@ -58,6 +60,8 @@ services:
       --maxmemory 192mb
       --maxmemory-policy allkeys-lru
       --requirepass ${SHARED_REDIS_PASSWORD:-CHANGE_ME_SHARED_REDIS_PASSWORD}
+    ports:
+      - "127.0.0.1:${SHARED_REDIS_PORT:-6379}:6379"
     volumes:
       - shared_redis_data:/data
     networks:
