@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.backup.example
 nginx/certbot/conf/*
 !nginx/certbot/conf/.gitkeep
 nginx/ssl/*.key
