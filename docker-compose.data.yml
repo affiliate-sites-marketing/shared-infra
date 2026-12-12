@@ -48,35 +48,9 @@ services:
       timeout: 5s
       retries: 5
 
-  redis:
-    image: redis:7-alpine
-    container_name: shared-redis
-    restart: unless-stopped
-    mem_limit: 256m
-    logging: *default-logging
-    command: >
-      redis-server
-      --appendonly yes
-      --maxmemory 192mb
-      --maxmemory-policy allkeys-lru
-      --requirepass ${SHARED_REDIS_PASSWORD:-CHANGE_ME_SHARED_REDIS_PASSWORD}
-    ports:
-      - "127.0.0.1:${SHARED_REDIS_PORT:-6379}:6379"
-    volumes:
-      - shared_redis_data:/data
-    networks:
-      - shared-data-net
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${SHARED_REDIS_PASSWORD:-CHANGE_ME_SHARED_REDIS_PASSWORD}", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
 volumes:
   shared_postgres_data:
     name: shared_postgres_data
-  shared_redis_data:
-    name: shared_redis_data
 
 networks:
   shared-data-net:
