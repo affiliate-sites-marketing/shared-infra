@@ -108,7 +108,7 @@ services:
     image: louislam/dockge:1
     container_name: shared-dockge
     restart: unless-stopped
-    mem_limit: 128m
+    mem_limit: 256m
     logging: *default-logging
     ports:
       - "${BIND_IP:-127.0.0.1}:5001:5001"
