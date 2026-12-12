@@ -118,6 +118,8 @@ services:
       - /opt:/opt
     environment:
       - DOCKGE_STACKS_DIR=/opt
+    networks:
+      - shared-gateway-net
 
 volumes:
   nginx_logs:
