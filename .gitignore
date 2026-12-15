@@ -3,6 +3,11 @@
 .env.*
 !.env.example
 !.env.backup.example
+!.env.postiz.example
+!.env.ai-research.example
+__pycache__/
+*.pyc
+.venv/
 nginx/certbot/conf/*
 !nginx/certbot/conf/.gitkeep
 nginx/ssl/*.key

@@ -1,0 +1,66 @@
+name: shared-ai-research
+
+services:
+  shared-searxng:
+    image: searxng/searxng:latest
+    container_name: shared-searxng
+    restart: unless-stopped
+    mem_limit: 256m
+    memswap_limit: 384m
+    environment:
+      SEARXNG_BASE_URL: http://shared-searxng:8080/
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-change-me-internal-searxng-secret-2026}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - shared-gateway-net
+
+  shared-research:
+    build:
+      context: ./shared-research
+      dockerfile: Dockerfile
+    image: ${SHARED_RESEARCH_IMAGE:-shared-research:latest}
+    container_name: shared-research
+    restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 768m
+    ports:
+      - "127.0.0.1:8090:8090"
+    environment:
+      RESEARCH_DB_URL: postgresql://${RESEARCH_DB_USER:-research_user}:${RESEARCH_DB_PASSWORD}@shared-postgres:5432/${RESEARCH_DB_NAME:-research_db}
+      SEARXNG_URL: http://shared-searxng:8080
+      CORE_HUB_URL: ${CORE_HUB_URL:-http://core-hub:8080/v1}
+      RESEARCH_AES_KEY: ${RESEARCH_AES_KEY}
+      RESEARCH_CALLBACK_SECRET: ${RESEARCH_CALLBACK_SECRET}
+      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
+      CRAWL_CONCURRENCY: ${CRAWL_CONCURRENCY:-1}
+      AI_WRITER_CONCURRENCY: ${AI_WRITER_CONCURRENCY:-2}
+      FASTEMBED_MODEL: ${FASTEMBED_MODEL:-BAAI/bge-small-en-v1.5}
+      FASTEMBED_CACHE_PATH: /app/.cache/fastembed
+    volumes:
+      - fastembed_cache:/app/.cache
+    depends_on:
+      shared-searxng:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8090/health || exit 1"]
+      interval: 25s
+      timeout: 5s
+      retries: 3
+    networks:
+      - shared-gateway-net
+      - shared-data-net
+
+volumes:
+  fastembed_cache:
+
+networks:
+  shared-gateway-net:
+    external: true
+  shared-data-net:
+    external: true
