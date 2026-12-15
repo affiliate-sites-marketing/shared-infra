@@ -24,7 +24,7 @@ services:
     build:
       context: ./shared-research
       dockerfile: Dockerfile
-    image: ${SHARED_RESEARCH_IMAGE:-shared-research:latest}
+    image: ${SHARED_RESEARCH_IMAGE:-ghcr.io/affiliate-sites-marketing/shared-infra-research:latest}
     container_name: shared-research
     restart: unless-stopped
     mem_limit: 512m

@@ -62,12 +62,46 @@ jobs:
             -v "${{ github.workspace }}/nginx/ssl:/etc/nginx/ssl:ro" \
             nginx:1.27-alpine nginx -t
 
-  deploy-infra:
-    name: Deploy Shared MinIO, Nginx & Certbot to VPS
+  build-research:
+    name: Build Shared AI Research Image (FastEmbed ONNX -> GHCR)
     needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and Push Shared Research Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./shared-research
+          file: ./shared-research/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/affiliate-sites-marketing/shared-infra-research:latest
+            ghcr.io/affiliate-sites-marketing/shared-infra-research:${{ github.sha }}
+          cache-from: type=gha,scope=shared-infra-research
+          cache-to: type=gha,mode=max,scope=shared-infra-research
+
+  deploy-infra:
+    name: Deploy Shared MinIO, Nginx, Portainer, Postiz & AI Research to VPS
+    needs: [validate, build-research]
     if: ${{ github.event_name == 'push' || inputs.deploy_to_vps == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
     steps:
       - name: Check VPS SSH Configuration
         id: vps_check
@@ -110,12 +144,35 @@ jobs:
             if [ -f nginx/certbot/conf/live/heyworthly.com/fullchain.pem ]; then
               cp nginx/conf.vps/heyworthly.conf nginx/conf.d/heyworthly.conf
             fi
+            if [ -f nginx/certbot/conf/live/admin.heygoodly.com/fullchain.pem ]; then
+              cp nginx/conf.vps/core-hub.conf nginx/conf.d/core-hub.conf
+            fi
+            if [ -f nginx/certbot/conf/live/postiz.heygoodly.com/fullchain.pem ]; then
+              cp nginx/conf.vps/postiz.conf nginx/conf.d/postiz.conf
+            fi
+            if [ -f nginx/certbot/conf/live/portainer.heygoodly.com/fullchain.pem ]; then
+              cp nginx/conf.vps/portainer.conf nginx/conf.d/portainer.conf
+            fi
 
             docker network inspect shared-data-net >/dev/null 2>&1 || docker network create shared-data-net
             docker network inspect shared-minio-net >/dev/null 2>&1 || docker network create shared-minio-net
             docker network inspect shared-gateway-net >/dev/null 2>&1 || docker network create shared-gateway-net
 
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
             docker compose -f docker-compose.vps.yml up -d --remove-orphans
+            docker compose -f docker-compose.portainer.yml up -d
+
+            if [ -f .env.ai-research ]; then
+              docker compose --env-file .env.ai-research -f docker-compose.ai-research.yml pull shared-research
+              docker compose --env-file .env.ai-research -f docker-compose.ai-research.yml up -d --no-build
+            fi
+
+            if [ -f .env.postiz ]; then
+              docker compose --env-file .env.postiz -f docker-compose.postiz.yml up -d
+            fi
+
+            docker logout ghcr.io >/dev/null 2>&1 || true
 
             # Install 0-RAM weekly SSL renewal host cron (replaces sleeping shared-certbot container)
             if [ -d /etc/cron.d ]; then
