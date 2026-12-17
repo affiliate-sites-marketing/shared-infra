@@ -35,7 +35,7 @@ services:
     image: ghcr.io/gitroomhq/postiz-app:latest
     container_name: shared-postiz
     restart: unless-stopped
-    mem_limit: 1536m
+    mem_limit: 2048m
     memswap_limit: 2048m
     ports:
       - "127.0.0.1:${POSTIZ_HOST_PORT:-5050}:5000"
