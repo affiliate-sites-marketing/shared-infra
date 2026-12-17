@@ -536,9 +536,23 @@ class TwoLaneWorker:
             "telegram": "scannable deal & review alert with bold highlights and clear call-to-action",
         }
 
-        json_keys = ["title", "meta_description", "markdown_content", "pros (array)", "cons (array)"]
+        json_keys = [
+            "title",
+            "meta_description",
+            "markdown_content",
+            "pros (array)",
+            "cons (array)",
+            "image_captions (array of 3 concise SEO alt/caption strings describing product visuals)",
+        ]
         if job_type != "NEWS_REWRITE":
-            json_keys.append("store (object: about_store, social_description)")
+            json_keys.append(
+                "store (object with keys: about_store [200-350 word rich markdown with H2/H3 & bullets covering brand story, flagship products, shipping/returns, and how to apply promo codes], "
+                "meta_title [<=60 chars SEO title], meta_description [<=155 chars SEO meta], meta_keywords [comma-separated], "
+                "social_title, social_description, "
+                "faqs [array of 4-5 objects: question, answer], "
+                "popular_searches [array of 5-8 buyer search queries], "
+                "tags [array of 4-6 short category/brand tags])"
+            )
             json_keys.append(f"offers (array of up to {coupon_count} objects: name, discount_value, code, description)")
 
         social_instruction = ""
@@ -565,10 +579,11 @@ class TwoLaneWorker:
             f" Follow this editorial outline: {writing_rule_outline}."
             if writing_rule_outline
             else (
-                " Structure markdown_content with clear H2/H3 headings: Quick Verdict, Key Features & Build, "
-                "Real-World Performance, Pros & Cons, Who Should Buy, and Final Verdict & Savings Tips."
+                " Structure markdown_content for high-converting Affiliate SEO with clear H2/H3 headings, bold highlights, "
+                "and a compact Markdown comparison/spec table: Quick Verdict, What Makes It Stand Out, Key Features & Specs Table, "
+                "Real-World Value & Buyer Experience, Pros & Cons, How to Save (Verified Deals & Promo Guide), and Final Verdict."
                 if job_type != "NEWS_REWRITE"
-                else " Structure markdown_content with clear H2/H3 headings covering What Happened, Key Takeaways, and Why It Matters for Shoppers."
+                else " Structure markdown_content with clear H2/H3 headings, bold key facts, and scannable bullet points covering What Happened, Key Takeaways, and Why It Matters for Shoppers."
             )
         )
         cta_instruction = f" End with a natural call-to-action aligned with: '{default_cta}'." if default_cta else ""
@@ -579,11 +594,23 @@ class TwoLaneWorker:
         )
         extra_block = f" Site-specific editorial instructions: {extra_instructions}" if extra_instructions else ""
 
+        internal_links = payload.get("existing_internal_links") or []
+        internal_links_target = max(1, min(6, int(prompt_settings.get("internalLinksPerPost") or 3)))
+        affiliate_url = str(payload.get("affiliate_url") or payload.get("source_url") or "").strip()
+        seo_link_instruction = (
+            f" SEO Linking Rule: Naturally weave up to {internal_links_target} contextual Markdown links [descriptive anchor](exact_url) "
+            "inside markdown_content using ONLY the exact URLs listed under [APPROVED SEO LINKS] below (prioritizing the brand's /store/ page "
+            "and 1-2 affiliate/related links). NEVER invent or guess any URL not listed."
+            if (internal_links or affiliate_url)
+            else ""
+        )
+
         system_prompt = (
             f"You are a {persona}. Write in {locale} using a {tone} tone. "
             f"Target length for markdown_content: {min_words} to {max_words} words (do not write a short summary under {min_words} words). "
+            "Write specific, insightful, human-sounding editorial prose with concrete product details from the brief — avoid generic filler. "
             "Never fabricate prices or statistics not supported by the research brief. "
-            f"{outline_instruction}{cta_instruction}{forbidden_instruction}{extra_block} "
+            f"{outline_instruction}{seo_link_instruction}{cta_instruction}{forbidden_instruction}{extra_block} "
             f"Return valid JSON only with keys: {', '.join(json_keys)}."
             f"{social_instruction}"
         )
@@ -595,6 +622,19 @@ class TwoLaneWorker:
                 code_str = f" (Code: {mo.get('code')})" if mo.get("code") else ""
                 lines.append(f"- {mo.get('discountValue', 'DEAL')}: {mo.get('name', '')}{code_str}")
             offers_hint = "\nVerified Promo Offers from Brand (mention these exact real codes, do NOT invent fake codes):\n" + "\n".join(lines) + "\n"
+
+        seo_links_hint = ""
+        link_lines = []
+        if affiliate_url:
+            link_lines.append(f"- Official/Affiliate CTA URL for {store_name}: {affiliate_url}")
+        for lk in internal_links[:8]:
+            u = str(lk.get("url") or "").strip()
+            t = str(lk.get("title") or "").strip()
+            kind = str(lk.get("type") or "INTERNAL").strip()
+            if u and t:
+                link_lines.append(f"- [{kind}] {t} -> {u}")
+        if link_lines:
+            seo_links_hint = "\n[APPROVED SEO LINKS] (embed naturally in markdown_content as [anchor](url)):\n" + "\n".join(link_lines) + "\n"
         research_mode = brief.get("research_mode", "EXACT_REVIEWS")
         mode_guidance = ""
         if research_mode == "DIRECT_PRODUCT_DATA":
@@ -615,6 +655,7 @@ class TwoLaneWorker:
             f"Target Keyword: {brief.get('derived_keyword') or payload.get('target_keyword') or (store_name + ' review')}\n"
             f"{mode_guidance}"
             f"{offers_hint}"
+            f"{seo_links_hint}"
             f"Research Brief:\n{brief.get('brief_text', '')[:12000]}"
         )
 

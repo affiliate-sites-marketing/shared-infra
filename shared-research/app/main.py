@@ -42,6 +42,7 @@ class EnqueueJobRequest(BaseModel):
     action_tag: str = "post_writer"
     prompt_settings: dict[str, Any] = Field(default_factory=dict)
     manual_offers: list[dict[str, Any]] = Field(default_factory=list)
+    existing_internal_links: list[dict[str, str]] = Field(default_factory=list)
     include_social: bool = False
     social_platforms: list[str] = Field(default_factory=list)
     social_voice_overrides: dict[str, str] = Field(default_factory=dict)
