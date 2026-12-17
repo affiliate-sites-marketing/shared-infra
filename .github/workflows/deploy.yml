@@ -161,7 +161,6 @@ jobs:
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
             docker compose -f docker-compose.vps.yml up -d --remove-orphans
-            docker compose -f docker-compose.portainer.yml up -d
 
             if [ -f .env.ai-research ]; then
               docker compose --env-file .env.ai-research -f docker-compose.ai-research.yml pull shared-research
