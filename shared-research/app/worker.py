@@ -513,6 +513,9 @@ class TwoLaneWorker:
         coupon_count = int(payload.get("coupon_count", 4) or 4)
         include_social = bool(payload.get("include_social", False))
         social_voice_overrides = payload.get("social_voice_overrides") or {}
+        secondary_keywords_raw = str(payload.get("secondary_keywords") or "").strip()
+        search_intent = str(payload.get("search_intent") or ("INFORMATIONAL_NEWS" if job_type == "NEWS_REWRITE" else "COMMERCIAL_REVIEW")).strip().upper()
+        available_categories = [str(c).strip() for c in (payload.get("available_categories") or []) if str(c).strip()]
         target_platforms: list[str] = []
         for raw_p in (payload.get("social_platforms") or []):
             cleaned_p = re.sub(r"[^a-z0-9_-]", "", str(raw_p).strip().lower())
@@ -520,45 +523,60 @@ class TwoLaneWorker:
                 target_platforms.append(cleaned_p)
 
         default_social_voices = {
-            "facebook": "warm storytelling hook, 3-5 short sentences, practical benefit, CTA pointing to first comment, NO raw URL",
-            "threads": "punchy conversational take under 320 chars that sparks replies, max 1 hashtag",
-            "instagram": "scannable visual hook + 2-3 short value lines + comment/bio CTA + 5-8 US hashtags",
-            "tiktok": "high-retention 3-second hook + 3 snappy bullet points + 4-6 trending US hashtags",
-            "pinterest": "search-friendly Pin description with primary keyword, clear buyer benefit, and save/click CTA + 3-5 hashtags",
-            "x": "crisp high-impact post under 260 chars with 1 key takeaway and 1-2 relevant hashtags",
-            "twitter": "crisp high-impact post under 260 chars with 1 key takeaway and 1-2 relevant hashtags",
-            "linkedin": "insightful professional summary (3-5 short paragraphs) focusing on value, productivity, and buyer takeaway",
-            "linkedin-page": "insightful brand update (3-5 short paragraphs) focusing on product value and buyer takeaway",
-            "reddit": "authentic, non-promotional community discussion summary with honest pros/cons",
-            "youtube": "engaging YouTube community/Shorts description with key specs and clear CTA",
-            "bluesky": "concise conversational post under 280 chars with authentic buyer angle",
+            "facebook": "450-850 chars; Line 1 <=105 chars scroll-stopping hook before 'See more'; weave primary_keyword naturally; 3-4 airy short paragraphs with ✓/→ bullets, concrete product value + 1 honest caveat; end with a comment-sparking question + point to first comment; max 0-2 hashtags; NO raw URL",
+            "threads": "160-360 chars (<480 max); ultra-human conversational hot take with primary_keyword that sparks replies/debate; end with a 1-line question; max 0-1 hashtag; NO raw URL",
+            "instagram": "300-650 chars; Line 1 <=100 chars benefit hook with primary_keyword (IG Search SEO); 3 scannable value bullets people want to SAVE; 'Save this before you buy 🔖' + bio/comment CTA; 5-8 niche keyword hashtags separated at bottom; NO raw URL",
+            "tiktok": "120-280 chars; 3-second hook ('POV:', 'Stop buying X before knowing this:', or 'Honest verdict:'); weave primary_keyword + 1-2 buyer search terms (TikTok Search SEO) + save/comment CTA + 4-6 search-intent hashtags; NO raw URL",
+            "pinterest": "200-420 chars; Visual Search SEO Pin description with primary_keyword in first 60 chars, clear buyer benefit, Save/Click CTA + 3-5 keyword hashtags",
+            "x": "140-255 chars (<=260 max); crisp 1-line insight + 2 ultra-short takeaways + 1-2 hashtags; NO raw URL",
+            "twitter": "140-255 chars (<=260 max); crisp 1-line insight + 2 ultra-short takeaways + 1-2 hashtags; NO raw URL",
+            "linkedin": "500-950 chars; punchy 1-line hook + 3 short paragraphs on ROI/quality/productivity + thoughtful closing question + 3-4 industry hashtags; NO raw URL",
+            "linkedin-page": "500-950 chars; punchy 1-line hook + 3 short paragraphs on product value & buyer takeaway + 3-4 hashtags; NO raw URL",
+            "reddit": "authentic, non-promotional community discussion summary with honest pros/cons and zero hype",
+            "youtube": "engaging YouTube community/Shorts description with primary_keyword, key specs, buyer verdict, and clear CTA",
+            "bluesky": "140-260 chars; concise conversational buyer take with authentic hook; max 1-2 hashtags",
             "mastodon": "clear community-friendly summary with 2-3 descriptive hashtags",
             "telegram": "scannable deal & review alert with bold highlights and clear call-to-action",
         }
 
         json_keys = [
-            "title",
-            "meta_description",
+            "title (compelling H1 headline containing primary_keyword)",
+            "seo_slug (3-6 lowercase hyphenated words containing primary_keyword, e.g. 'nilight-led-light-bar-review')",
+            "meta_title (50-60 chars SEO title with primary_keyword front-loaded + year or savings CTR hook)",
+            "meta_description (140-155 chars SEO meta with primary_keyword + concrete benefit + click CTA)",
+            "primary_keyword (exact buyer-intent focus keyword)",
+            "secondary_keywords (array of 6-10 natural semantic/LSI long-tail buyer keywords)",
+            "article_tags (array of 4-6 short topic/brand tags)",
             "markdown_content",
-            "pros (array)",
-            "cons (array)",
-            "image_captions (array of 3 concise SEO alt/caption strings describing product visuals)",
+            "pros (array of 3-5 specific strengths)",
+            "cons (array of 2-3 honest realistic drawbacks for E-E-A-T trust)",
+            "article_faqs (array of 3-5 concise People-Also-Ask objects: question, answer)",
+            "image_captions (array of 3 concise SEO alt/caption strings naturally containing primary_keyword or brand/product name)",
         ]
         if job_type != "NEWS_REWRITE":
+            json_keys.append("rating (realistic editorial score number between 3.9 and 4.9, e.g. 4.6)")
+            if available_categories:
+                json_keys.append(f"suggested_category (pick the single exact best match from: {', '.join(available_categories[:30])})")
             json_keys.append(
-                "store (object with keys: about_store [200-350 word rich markdown with H2/H3 & bullets covering brand story, flagship products, shipping/returns, and how to apply promo codes], "
-                "meta_title [<=60 chars SEO title], meta_description [<=155 chars SEO meta], meta_keywords [comma-separated], "
+                "store (object with keys: about_store [250-350 word rich markdown with H2/H3 & bullets covering brand story, flagship products, shipping/returns, and how to apply promo codes], "
+                "meta_title [50-60 chars CTR title e.g. 'Brand Promo Codes & Coupons (2026) — Up to X% Off'], "
+                "meta_description [140-155 chars SEO meta with 'Brand promo codes, verified deals' + top savings], "
+                "meta_keywords [comma-separated brand coupon/deal/review keywords], "
                 "social_title, social_description, "
                 "faqs [array of 4-5 objects: question, answer], "
-                "popular_searches [array of 5-8 buyer search queries], "
+                "popular_searches [array of 6-8 buyer search queries], "
                 "tags [array of 4-6 short category/brand tags])"
             )
-            json_keys.append(f"offers (array of up to {coupon_count} objects: name, discount_value, code, description)")
+            json_keys.append(
+                f"offers (array of up to {coupon_count} objects: name [clear savings headline e.g. '20% Off Sitewide at Brand'], "
+                "discount_value [e.g. '20% OFF', '$20 OFF', 'FREE SHIP'], code [exact code or empty string], "
+                "description [1-2 SEO-friendly sentences explaining how to claim this savings])"
+            )
 
         social_instruction = ""
         # Strictly opt-in: ONLY ask LLM to generate social_snippets when include_social is True AND at least 1 platform is selected
         if include_social and target_platforms:
-            json_keys.append(f"social_snippets (object with exact keys: {', '.join(target_platforms)})")
+            json_keys.append(f"social_snippets (object with exact keys: {', '.join(target_platforms)}, first_comment)")
             tone_parts = []
             for p in target_platforms:
                 custom_v = str(
@@ -572,19 +590,36 @@ class TwoLaneWorker:
                 )
                 tone_parts.append(f"{p} ({voice_rule})")
             social_instruction = (
-                " Tailor each social_snippets platform with a DISTINCT native voice: " + "; ".join(tone_parts) + "."
+                " Tailor each social_snippets platform with a DISTINCT, high-retention native voice optimized for SOCIAL SEARCH SEO (weave primary_keyword & 1-2 secondary_keywords naturally) — "
+                "STRICT ANTI-AI-SLOP RULES: NEVER use clichés ('In today's fast-paced world', 'Discover the ultimate', 'Game-changer', 'Elevate your', 'Dive into', 'Unlock', 'Look no further'), "
+                "max 2-4 purposeful emojis, airy mobile line breaks, scroll-stopping Line 1 hook (<=105 chars), and NO raw http/https URLs in main captions; "
+                "include 'first_comment' as a compelling 1-2 line pinned comment mentioning the brand, review/best promo code, and ending with {link}. "
+                "Platform specs: " + "; ".join(tone_parts) + "."
             )
 
         outline_instruction = (
             f" Follow this editorial outline: {writing_rule_outline}."
             if writing_rule_outline
             else (
-                " Structure markdown_content for high-converting Affiliate SEO with clear H2/H3 headings, bold highlights, "
-                "and a compact Markdown comparison/spec table: Quick Verdict, What Makes It Stand Out, Key Features & Specs Table, "
-                "Real-World Value & Buyer Experience, Pros & Cons, How to Save (Verified Deals & Promo Guide), and Final Verdict."
+                " Structure markdown_content for high-converting Google SEO 2026 + Affiliate CRO with clear H2/H3 headings, short 2-4 sentence paragraphs, bold highlights, and a compact Markdown spec/comparison table: "
+                "1) Quick Verdict (40-60 word direct buyer answer right at top for Google AI Overview + early conversion link to /store/ or official site), "
+                "2) What Makes It Stand Out, "
+                "3) Key Features & Specs Table (Markdown table), "
+                "4) Real-World Value & Buyer Experience, "
+                "5) Honest Pros & Cons (include 2-3 real caveats for E-E-A-T credibility), "
+                "6) How to Save (Verified Deals & Promo Guide with dual CTA to Brand Store & Official Store), "
+                "7) Final Verdict, "
+                "8) Frequently Asked Questions (3-5 concise H3 Q&A items)."
                 if job_type != "NEWS_REWRITE"
-                else " Structure markdown_content with clear H2/H3 headings, bold key facts, and scannable bullet points covering What Happened, Key Takeaways, and Why It Matters for Shoppers."
+                else " Structure markdown_content for Google News SEO with clear H2/H3 headings, bold key facts, 40-60 word Key Summary at top, scannable bullets covering What Happened, Key Takeaways, and Why It Matters for Shoppers."
             )
+        )
+        seo_keyword_rules = (
+            " GOOGLE SEO 2026 KEYWORD & ANTI-AI-SLOP RULES (MANDATORY): "
+            "1) Place primary_keyword naturally in: meta_title (front-loaded), H1 title, seo_slug, first 100 words of markdown_content, at least 2 H2 headings, meta_description, and image_captions. Keep natural keyword density around 0.8%-1.5% (NEVER keyword-stuff). "
+            "2) Naturally weave 6-10 secondary_keywords (LSI/long-tail buyer terms) across H2/H3 headings and body paragraphs. "
+            "3) STRICT ANTI-AI-SLOP: NEVER use generic AI clichés ('In today's fast-paced world', 'In conclusion', 'Delve into', 'Testament to', 'Game-changer', 'Elevate your', 'Seamless', 'Look no further', 'Unlock the power', 'Discover the ultimate'). Write like an experienced human product analyst. "
+            f"4) Align framing with Search Intent: {search_intent}."
         )
         cta_instruction = f" End with a natural call-to-action aligned with: '{default_cta}'." if default_cta else ""
         forbidden_instruction = (
@@ -599,7 +634,7 @@ class TwoLaneWorker:
         affiliate_url = str(payload.get("affiliate_url") or payload.get("source_url") or "").strip()
         seo_link_instruction = (
             f" SEO Linking Rule: Naturally weave up to {internal_links_target} contextual Markdown links [descriptive anchor](exact_url) "
-            "inside markdown_content using ONLY the exact URLs listed under [APPROVED SEO LINKS] below (prioritizing the brand's /store/ page "
+            "inside markdown_content using ONLY the exact URLs listed under [APPROVED SEO LINKS] below (prioritizing 1 early conversion link in Quick Verdict, the brand's /store/ page, "
             "and 1-2 affiliate/related links). NEVER invent or guess any URL not listed."
             if (internal_links or affiliate_url)
             else ""
@@ -610,7 +645,7 @@ class TwoLaneWorker:
             f"Target length for markdown_content: {min_words} to {max_words} words (do not write a short summary under {min_words} words). "
             "Write specific, insightful, human-sounding editorial prose with concrete product details from the brief — avoid generic filler. "
             "Never fabricate prices or statistics not supported by the research brief. "
-            f"{outline_instruction}{seo_link_instruction}{cta_instruction}{forbidden_instruction}{extra_block} "
+            f"{seo_keyword_rules}{outline_instruction}{seo_link_instruction}{cta_instruction}{forbidden_instruction}{extra_block} "
             f"Return valid JSON only with keys: {', '.join(json_keys)}."
             f"{social_instruction}"
         )
@@ -649,10 +684,13 @@ class TwoLaneWorker:
                 "use [CATEGORY CONTEXT ONLY] articles purely for general buying criteria and never attribute another brand's specs to this product.\n"
             )
 
+        secondary_kw_line = f"Secondary / LSI Keywords to weave in: {secondary_keywords_raw}\n" if secondary_keywords_raw else ""
         user_prompt = (
             f"Brand/Subject: {store_name}\n"
             f"Page Type: {brief.get('page_type')}\n"
-            f"Target Keyword: {brief.get('derived_keyword') or payload.get('target_keyword') or (store_name + ' review')}\n"
+            f"Search Intent: {search_intent}\n"
+            f"Target Primary Keyword: {brief.get('derived_keyword') or payload.get('target_keyword') or (store_name + ' review')}\n"
+            f"{secondary_kw_line}"
             f"{mode_guidance}"
             f"{offers_hint}"
             f"{seo_links_hint}"
