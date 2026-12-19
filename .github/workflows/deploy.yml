@@ -134,7 +134,7 @@ jobs:
             fi
 
             git checkout -- nginx/conf.d/heygoodly.conf nginx/conf.d/heyworthly.conf 2>/dev/null || true
-            rm -f nginx/conf.d/bestora.conf
+            rm -f nginx/conf.d/bestora.conf nginx/conf.d/postiz.conf
             git pull origin main
             chmod +x scripts/*.sh 2>/dev/null || true
 
@@ -146,9 +146,6 @@ jobs:
             fi
             if [ -f nginx/certbot/conf/live/admin.heygoodly.com/fullchain.pem ]; then
               cp nginx/conf.vps/core-hub.conf nginx/conf.d/core-hub.conf
-            fi
-            if [ -f nginx/certbot/conf/live/postiz.heygoodly.com/fullchain.pem ]; then
-              cp nginx/conf.vps/postiz.conf nginx/conf.d/postiz.conf
             fi
             if [ -f nginx/certbot/conf/live/portainer.heygoodly.com/fullchain.pem ]; then
               cp nginx/conf.vps/portainer.conf nginx/conf.d/portainer.conf
@@ -167,9 +164,9 @@ jobs:
               docker compose --env-file .env.ai-research -f docker-compose.ai-research.yml up -d --no-build
             fi
 
-            if [ -f .env.postiz ]; then
-              docker compose --env-file .env.postiz -f docker-compose.postiz.yml up -d
-            fi
+            # Retire Postiz stack on VPS (replaced by native Multi-App Direct Social Engine)
+            docker rm -f shared-postiz postiz-temporal postiz-redis 2>/dev/null || true
+            rm -f .env.postiz nginx/conf.d/postiz.conf
 
             docker logout ghcr.io >/dev/null 2>&1 || true
 
