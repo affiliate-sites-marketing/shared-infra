@@ -13,13 +13,20 @@ from .worker import HEADERS, worker
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
+async def lifespan(app_inst: FastAPI):
+    app_inst.state.http_client = httpx.AsyncClient(
+        follow_redirects=True,
+        timeout=15.0,
+        headers=HEADERS,
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=8),
+    )
     await db.init()
     worker.start()
     try:
         yield
     finally:
         await worker.stop()
+        await app_inst.state.http_client.aclose()
         await db.close()
 
 
@@ -86,11 +93,11 @@ async def get_job(job_id: int) -> dict[str, Any]:
 
 @app.post("/v1/extract")
 async def extract_single_url(req: ExtractRequest) -> dict[str, Any]:
-    async with httpx.AsyncClient(follow_redirects=True, timeout=10.0, headers=HEADERS) as client:
-        try:
-            resp = await client.get(req.url)
-        except Exception as e:
-            raise HTTPException(status_code=502, detail=f"Failed to fetch URL: {e}")
+    client: httpx.AsyncClient = app.state.http_client
+    try:
+        resp = await client.get(req.url, timeout=10.0)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch URL: {e}")
     html = resp.text[: settings.MAX_HTML_BYTES]
     if is_captcha_or_blocked(html, resp.status_code):
         raise HTTPException(status_code=422, detail="Target URL returned CAPTCHA or blocked access")

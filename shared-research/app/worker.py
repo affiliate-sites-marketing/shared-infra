@@ -227,15 +227,16 @@ class TwoLaneWorker:
                 )
                 await self._send_callback(job_id, callback_url, job["external_job_id"], "COMPLETED", brief, result, credits_used)
         except Exception as e:
-            logger.exception("Job #%d failed: %s", job_id, e)
+            err_msg = (str(e).strip() or f"{type(e).__name__}: AI writer timeout or network error")[:500]
+            logger.exception("Job #%d failed: %s", job_id, err_msg)
             await db.update_stage(
                 job_id,
                 status="FAILED",
                 stage="FAILED",
                 error_code="WORKER_EXCEPTION",
-                error_message=str(e)[:500],
+                error_message=err_msg,
             )
-            await self._send_callback(job_id, callback_url, job["external_job_id"], "FAILED", None, None, 0, str(e))
+            await self._send_callback(job_id, callback_url, job["external_job_id"], "FAILED", None, None, 0, err_msg)
 
     @staticmethod
     def _clean_subject_from_crawl(store_name: str, primary_data: dict[str, Any]) -> str:
@@ -707,7 +708,7 @@ class TwoLaneWorker:
             ],
         }
 
-        async with httpx.AsyncClient(timeout=90.0) as client:
+        async with httpx.AsyncClient(timeout=240.0) as client:
             resp = await client.post(
                 f"{settings.CORE_HUB_URL.rstrip('/')}/chat/completions",
                 headers={
