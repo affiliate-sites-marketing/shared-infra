@@ -9,7 +9,7 @@ from .config import settings
 
 logger = logging.getLogger("shared-research.blood-browser")
 
-_BLOOD_SEMAPHORE = asyncio.Semaphore(1)
+_BLOOD_SEMAPHORE = asyncio.Semaphore(2)
 
 _BLOCKED_HOSTNAMES = {
     "localhost",

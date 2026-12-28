@@ -74,15 +74,16 @@ services:
     image: pgvector/pgvector:pg16
     container_name: shared-postgres
     restart: unless-stopped
-    mem_limit: 768m
+    mem_limit: 1536m
+    shm_size: 512m
     logging: *default-logging
     command: >
       postgres
-      -c shared_buffers=192MB
-      -c effective_cache_size=512MB
-      -c work_mem=4MB
-      -c maintenance_work_mem=64MB
-      -c max_connections=80
+      -c shared_buffers=512MB
+      -c effective_cache_size=1536MB
+      -c work_mem=8MB
+      -c maintenance_work_mem=128MB
+      -c max_connections=200
       -c random_page_cost=1.1
       -c log_min_duration_statement=500
     env_file:

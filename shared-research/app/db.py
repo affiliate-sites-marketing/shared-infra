@@ -35,7 +35,7 @@ class ResearchDB:
         self.pool: asyncpg.Pool | None = None
 
     async def init(self) -> None:
-        self.pool = await asyncpg.create_pool(settings.DATABASE_URL, min_size=1, max_size=6)
+        self.pool = await asyncpg.create_pool(settings.DATABASE_URL, min_size=2, max_size=12)
         async with self.pool.acquire() as conn:
             await conn.execute(SCHEMA_SQL)
 

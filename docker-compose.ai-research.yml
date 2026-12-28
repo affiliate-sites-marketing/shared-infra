@@ -27,8 +27,8 @@ services:
     image: ${SHARED_RESEARCH_IMAGE:-ghcr.io/affiliate-sites-marketing/shared-infra-research:latest}
     container_name: shared-research
     restart: unless-stopped
-    mem_limit: 512m
-    memswap_limit: 768m
+    mem_limit: 768m
+    memswap_limit: 1024m
     ports:
       - "127.0.0.1:8090:8090"
     environment:
@@ -38,8 +38,8 @@ services:
       RESEARCH_AES_KEY: ${RESEARCH_AES_KEY}
       RESEARCH_CALLBACK_SECRET: ${RESEARCH_CALLBACK_SECRET}
       BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
-      CRAWL_CONCURRENCY: ${CRAWL_CONCURRENCY:-1}
-      AI_WRITER_CONCURRENCY: ${AI_WRITER_CONCURRENCY:-2}
+      CRAWL_CONCURRENCY: ${CRAWL_CONCURRENCY:-3}
+      AI_WRITER_CONCURRENCY: ${AI_WRITER_CONCURRENCY:-4}
       FASTEMBED_MODEL: ${FASTEMBED_MODEL:-BAAI/bge-small-en-v1.5}
       FASTEMBED_CACHE_PATH: /app/.cache/fastembed
     volumes:
