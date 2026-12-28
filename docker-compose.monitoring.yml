@@ -24,11 +24,8 @@ services:
       - ./gatus/config.yaml:/config/config.yaml:ro
     networks:
       - shared-gateway-net
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+    # Note: twinproduction/gatus:stable is a scratch/distroless Go binary (no wget/curl inside).
+    # Verify from host via: curl -sf http://127.0.0.1:8088/health
 
 networks:
   shared-gateway-net:
