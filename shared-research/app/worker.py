@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from .blood_browser import render_html_with_blood
 from .cleaner import distill_with_bm25, extract_clean_article, is_captcha_or_blocked
 from .config import settings
 from .crypto import decrypt_aes_gcm, sign_callback_hmac
@@ -278,16 +279,47 @@ class TwoLaneWorker:
                     resp = await client.get(target_url)
                     html = resp.text[: settings.MAX_HTML_BYTES]
                     if is_captcha_or_blocked(html, resp.status_code):
-                        # For single-article News Rewrite, stop & ask for manual text;
-                        # for Brand Launch, fall back gracefully to SearXNG reviews!
-                        if job_type == "NEWS_REWRITE":
-                            return {"needs_manual_input": True, "source_url": str(resp.url), "http_status": resp.status_code}
-                        primary_blocked = True
-                        logger.info("Job #%d primary URL blocked (%s); falling back to SearXNG reviews", job_id, resp.status_code)
+                        # Tier-2 JS fallback via Blood Browser before giving up
+                        rendered_html = await render_html_with_blood(str(resp.url))
+                        if rendered_html and not is_captcha_or_blocked(rendered_html, 200):
+                            primary_data = extract_clean_article(rendered_html, str(resp.url))
+                            logger.info(
+                                "Job #%d recovered via Blood Browser JS render (%d words, %d images)",
+                                job_id,
+                                primary_data.get("word_count", 0),
+                                len(primary_data.get("images", [])),
+                            )
+                        else:
+                            # For single-article News Rewrite, stop & ask for manual text;
+                            # for Brand Launch, fall back gracefully to SearXNG reviews!
+                            if job_type == "NEWS_REWRITE":
+                                return {"needs_manual_input": True, "source_url": str(resp.url), "http_status": resp.status_code}
+                            primary_blocked = True
+                            logger.info("Job #%d primary URL blocked (%s); falling back to SearXNG reviews", job_id, resp.status_code)
                     else:
                         primary_data = extract_clean_article(html, str(resp.url))
+                        # If httpx hit a JS-heavy SPA (sparse text or 0 images), enrich with Blood Browser
+                        if primary_data.get("word_count", 0) < 120 or not primary_data.get("images"):
+                            rendered_html = await render_html_with_blood(str(resp.url))
+                            if rendered_html and not is_captcha_or_blocked(rendered_html, 200):
+                                js_data = extract_clean_article(rendered_html, str(resp.url))
+                                merged_imgs = list(dict.fromkeys([*(js_data.get("images") or []), *(primary_data.get("images") or [])]))
+                                if js_data.get("word_count", 0) > primary_data.get("word_count", 0):
+                                    js_data["images"] = merged_imgs[:12]
+                                    primary_data = js_data
+                                elif merged_imgs:
+                                    primary_data["images"] = merged_imgs[:12]
+                                logger.info(
+                                    "Job #%d enriched JS page via Blood Browser (%d words, %d images)",
+                                    job_id,
+                                    primary_data.get("word_count", 0),
+                                    len(primary_data.get("images", [])),
+                                )
                 except Exception as e:
                     logger.warning("Primary crawl failed for job #%d (%s): %s", job_id, target_url, e)
+                    rendered_html = await render_html_with_blood(target_url)
+                    if rendered_html and not is_captcha_or_blocked(rendered_html, 200):
+                        primary_data = extract_clean_article(rendered_html, target_url)
 
             # Derive smart search queries from crawled product/title (0 Credit)
             subject = self._clean_subject_from_crawl(store_name, primary_data)

@@ -5,6 +5,7 @@ import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from .blood_browser import is_blood_browser_available, render_html_with_blood
 from .cleaner import extract_clean_article, is_captcha_or_blocked
 from .config import settings
 from .crypto import encrypt_aes_gcm
@@ -64,7 +65,11 @@ class ExtractRequest(BaseModel):
 @app.get("/health")
 async def health() -> dict[str, Any]:
     stats = await db.queue_stats()
-    return {"status": "ok", "queue": stats}
+    return {
+        "status": "ok",
+        "blood_browser_ready": is_blood_browser_available(),
+        "queue": stats,
+    }
 
 
 @app.post("/v1/jobs", status_code=202)
@@ -100,5 +105,19 @@ async def extract_single_url(req: ExtractRequest) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=f"Failed to fetch URL: {e}")
     html = resp.text[: settings.MAX_HTML_BYTES]
     if is_captcha_or_blocked(html, resp.status_code):
+        rendered = await render_html_with_blood(req.url)
+        if rendered and not is_captcha_or_blocked(rendered, 200):
+            return extract_clean_article(rendered, req.url)
         raise HTTPException(status_code=422, detail="Target URL returned CAPTCHA or blocked access")
-    return extract_clean_article(html, str(resp.url))
+    parsed = extract_clean_article(html, str(resp.url))
+    if parsed.get("word_count", 0) < 120 or not parsed.get("images"):
+        rendered = await render_html_with_blood(str(resp.url))
+        if rendered and not is_captcha_or_blocked(rendered, 200):
+            js_parsed = extract_clean_article(rendered, str(resp.url))
+            if js_parsed.get("word_count", 0) > parsed.get("word_count", 0) or (
+                not parsed.get("images") and js_parsed.get("images")
+            ):
+                merged_imgs = list(dict.fromkeys([*(js_parsed.get("images") or []), *(parsed.get("images") or [])]))
+                js_parsed["images"] = merged_imgs[:12]
+                return js_parsed
+    return parsed

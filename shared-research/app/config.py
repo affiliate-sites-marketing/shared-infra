@@ -16,6 +16,9 @@ class Settings:
     SEARXNG_MIN_DELAY: float = float(os.getenv("SEARXNG_MIN_DELAY", "3.0"))
     SEARXNG_MAX_DELAY: float = float(os.getenv("SEARXNG_MAX_DELAY", "5.0"))
     MAX_HTML_BYTES: int = 2 * 1024 * 1024
+    BLOOD_BROWSER_ENABLED: bool = os.getenv("BLOOD_BROWSER_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off")
+    BLOOD_BROWSER_BIN: str = os.getenv("BLOOD_BROWSER_BIN", "blood-browser")
+    BLOOD_BROWSER_TIMEOUT: float = float(os.getenv("BLOOD_BROWSER_TIMEOUT", "15.0"))
 
 
 settings = Settings()
