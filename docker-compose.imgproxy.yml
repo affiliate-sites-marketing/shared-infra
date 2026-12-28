@@ -1,0 +1,47 @@
+# =============================================================================
+# Shared Internal Image Processor (imgproxy / libvips — ~40 MB RAM)
+# Replaces Java2D ImageIO in GraalVM Native backends (eliminates AwtImageIO errors)
+# Internal Docker network only — NEVER exposed to public internet!
+# Start: docker compose -f docker-compose.imgproxy.yml up -d
+# =============================================================================
+name: shared-imgproxy
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "5m"
+    max-file: "2"
+
+services:
+  imgproxy:
+    image: darthsim/imgproxy:latest
+    container_name: shared-imgproxy
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *default-logging
+    environment:
+      IMGPROXY_BIND: ":8080"
+      IMGPROXY_CONCURRENCY: "2"
+      IMGPROXY_MAX_SRC_RESOLUTION: "25"
+      IMGPROXY_QUALITY: "90"
+      IMGPROXY_STRIP_METADATA: "true"
+      IMGPROXY_ALLOW_LOOPBACK_SOURCE_ADDRESSES: "false"
+      IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES: "true"
+      IMGPROXY_ALLOW_LINK_LOCAL_SOURCE_ADDRESSES: "false"
+      IMGPROXY_DOWNLOAD_TIMEOUT: "15"
+    networks:
+      - shared-gateway-net
+      - shared-minio-net
+    healthcheck:
+      test: ["CMD", "imgproxy", "health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  shared-gateway-net:
+    external: true
+    name: shared-gateway-net
+  shared-minio-net:
+    external: true
+    name: shared-minio-net

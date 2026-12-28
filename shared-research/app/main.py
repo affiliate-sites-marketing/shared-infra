@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from .blood_browser import is_blood_browser_available, render_html_with_blood
 from .cleaner import extract_clean_article, is_captcha_or_blocked
+from .stealth_http import is_stealth_http_available, stealth_fetch
 from .config import settings
 from .crypto import encrypt_aes_gcm
 from .db import db
@@ -68,6 +69,7 @@ async def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "blood_browser_ready": is_blood_browser_available(),
+        "stealth_http_ready": is_stealth_http_available(),
         "queue": stats,
     }
 
@@ -105,6 +107,9 @@ async def extract_single_url(req: ExtractRequest) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=f"Failed to fetch URL: {e}")
     html = resp.text[: settings.MAX_HTML_BYTES]
     if is_captcha_or_blocked(html, resp.status_code):
+        stealth = await stealth_fetch(req.url, timeout=10.0)
+        if stealth and not is_captcha_or_blocked(stealth[2], stealth[0]):
+            return extract_clean_article(stealth[2], stealth[1])
         rendered = await render_html_with_blood(req.url)
         if rendered and not is_captcha_or_blocked(rendered, 200):
             return extract_clean_article(rendered, req.url)

@@ -1,0 +1,65 @@
+storage:
+  type: memory
+
+ui:
+  title: Affiliate Ecosystem Status
+  header: Affiliate Sites Monitoring
+
+endpoints:
+  - name: HeyGoodly
+    group: Member Sites
+    url: "https://heygoodly.com/"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+      - "[CERTIFICATE_EXPIRATION] > 336h"
+
+  - name: HeyWorthly
+    group: Member Sites
+    url: "https://heyworthly.com/"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+      - "[CERTIFICATE_EXPIRATION] > 336h"
+
+  - name: SageMelo
+    group: Member Sites
+    url: "https://sagemelo.com/"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+      - "[CERTIFICATE_EXPIRATION] > 336h"
+
+  - name: MeriPick
+    group: Member Sites
+    url: "https://meripick.com/"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+      - "[CERTIFICATE_EXPIRATION] > 336h"
+
+  - name: Core Hub Admin
+    group: Control Plane
+    url: "https://admin.heygoodly.com/"
+    interval: 60s
+    client:
+      ignore-redirect: true
+    conditions:
+      - "[STATUS] < 400"
+      - "[CERTIFICATE_EXPIRATION] > 336h"
+
+  - name: Shared Research (Blood Browser)
+    group: Shared Infra
+    url: "http://shared-research:8090/health"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].status == ok"
+      - "[BODY].blood_browser_ready == true"
+
+  - name: Shared Imgproxy (libvips)
+    group: Shared Infra
+    url: "http://shared-imgproxy:8080/health"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"

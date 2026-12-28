@@ -1,0 +1,36 @@
+# =============================================================================
+# Shared 24/7 Uptime, Health & SSL Expiry Monitor (TwiN/gatus — ~15 MB RAM)
+# Internal dashboard: http://127.0.0.1:8088 (never exposed directly to internet)
+# Start: docker compose -f docker-compose.monitoring.yml up -d
+# =============================================================================
+name: shared-monitoring
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "5m"
+    max-file: "2"
+
+services:
+  gatus:
+    image: twinproduction/gatus:stable
+    container_name: shared-gatus
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *default-logging
+    ports:
+      - "127.0.0.1:8088:8080"
+    volumes:
+      - ./gatus/config.yaml:/config/config.yaml:ro
+    networks:
+      - shared-gateway-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  shared-gateway-net:
+    external: true
+    name: shared-gateway-net

@@ -1,6 +1,7 @@
 fastapi==0.115.6
 uvicorn[standard]==0.32.1
 httpx==0.28.1
+curl-cffi==0.7.4
 trafilatura==2.0.0
 selectolax==0.3.27
 rank-bm25==0.2.2
